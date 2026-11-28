@@ -1,0 +1,136 @@
+--- a/src/platform/vizio/managed-host-181.c
++++ b/src/platform/vizio/managed-host-181.c
+@@ -228,6 +228,7 @@
+ typedef uint32_t (*resolution_fn)(void *, uint32_t);
+
+
++static uint32_t ui_placement_dimensions;
+ static void *ui_display_object;
+ static place_fn ui_place_window;
+ static window_method_fn ui_ready;
+@@ -251,13 +252,15 @@
+
+     pthread_mutex_unlock(&render_lock);
+
+-    puts("=== PLACE MANAGED BOREALIS WINDOW ===");
++    printf("PLACEMENT_RESOLUTION=%ux%u\n",
++           ui_placement_dimensions & 0xffffu,
++           ui_placement_dimensions >> 16);
+
+     ui_place_window(
+         ui_display_object,
+         0,
+         0,
+-        ((uint32_t)1080 << 16) | 1920,
++        ui_placement_dimensions,
+         1
+     );
+
+@@ -526,6 +529,10 @@
+         shim, "_ZN7Display22getPreferredResolutionEN6Window4TypeE"
+     );
+
++    state_method_fn native_resolution = require_symbol(
++        shim, "_ZN7Display19getNativeResolutionEv"
++    );
++
+     allocate_fn allocate_window = require_symbol(
+         shim, "_ZN7Display14allocateWindowERKN6Window6ConfigE"
+     );
+@@ -552,10 +559,16 @@
+
+     display_construct(display_object);
+
++    uint32_t native = native_resolution(display_object);
+     uint32_t dimensions = preferred_resolution(
+         display_object, 0
+     );
+
++    printf("NATIVE_RESOLUTION=%ux%u\n",
++           native & 0xffffu, native >> 16);
++    printf("NATIVE_PACKED=0x%08x GRAPHICS_PACKED=0x%08x\n",
++           native, dimensions);
++
+     printf("PREFERRED_RESOLUTION=%ux%u\n",
+            dimensions & 0xffff, dimensions >> 16);
+
+@@ -609,9 +622,18 @@
+         goto display_cleanup;
+     }
+
++    if (dimensions != ((1080u << 16) | 1920u) ||
++        (native != ((1080u << 16) | 1920u) &&
++         native != ((2160u << 16) | 3840u))) {
++        puts("FAIL: Unsupported SDK-reported dimensions");
++        goto display_cleanup;
++    }
++
++    ui_placement_dimensions = native;
++
+     struct window_config cfg = {
+-        .width = 1920,
+-        .height = 1080,
++        .width = (uint16_t)(dimensions & 0xffffu),
++        .height = (uint16_t)(dimensions >> 16),
+         .depth = 32,
+         .type = 0
+     };
+--- a/src/platform/vizio/factory-pattern-191.c
++++ b/src/platform/vizio/factory-pattern-191.c
+@@ -80,6 +80,16 @@
+     } \
+ } while (0)
+
++static void report_geometry(EGLDisplay display, EGLSurface surface,
++                            const char *phase)
++{
++    EGLint width = -1, height = -1;
++    EGLBoolean w = eglQuerySurface(display, surface, 0x3057, &width);
++    EGLBoolean h = eglQuerySurface(display, surface, 0x3056, &height);
++    printf("GEOMETRY phase=%s width=%d height=%d query=%u,%u\n",
++           phase, width, height, w, h);
++}
++
+ static int wait_ms(
+     const struct vizio_managed_ui_api *api,
+     unsigned milliseconds
+@@ -356,6 +366,12 @@
+
+     CHECK(surface != NULL);
+
++    if (api->should_stop())
++        goto cleanup;
++
++    puts("=== SDK PLACE AND READY BEFORE CONTEXT ===");
++    CHECK(api->show_window() == 0);
++
+     context = eglCreateContext(
+         display, config, NULL, context_attributes
+     );
+@@ -412,8 +428,6 @@
+     if (api->should_stop())
+         goto cleanup;
+
+-    CHECK(api->show_window() == 0);
+-
+     draw_pattern(0);
+
+     sample_pixels();
+@@ -422,6 +436,7 @@
+
+     CHECK(eglSwapBuffers(display, surface));
+
++    report_geometry(display, surface, "first_swap");
+     puts("=== PHASE A: SINGLE FRAME HOLD ===");
+     fflush(stdout);
+
+@@ -447,6 +462,9 @@
+
+         CHECK(eglSwapBuffers(display, surface));
+
++        if (i < 2)
++            report_geometry(display, surface, "slow_swap");
++
+         printf("SLOW_SWAP=%u\n", i + 1);
+         fflush(stdout);
+
