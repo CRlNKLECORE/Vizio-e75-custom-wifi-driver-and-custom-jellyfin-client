@@ -1,0 +1,36 @@
+# Local-only source collection and unreviewed data
+/local-import/
+/private/
+/analysis/
+/build/
+/tools/toolchains/
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+*.img
+*.utv
+*.squashfs
+*.ko
+*.so
+*.so.*
+*.a
+*.o
+*.tar
+*.tar.gz
+*.zip
+*.sqlite*
+.env
+.env.*
+wpa.conf*
+authorized_keys
+known_hosts*
+id_rsa*
+id_ed25519*
+*host_ed25519*
+*boot-hook.log*
+__pycache__/
+
+# Windows download metadata sidecars
+*Zone.Identifier
